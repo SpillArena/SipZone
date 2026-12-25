@@ -170,16 +170,90 @@ export function createBusGame(
     },
     driverCandidates: [],
     drivers: [],
-    bus: {
-      attempt: 1,
-      row: 1,
-      stage: "ready",
-      picks: [],
-      failed: false,
-      failures: 0,
-    },
+    bus: firstAttempt(),
     endReason: null,
   };
+}
+const firstAttempt = (): BusState["bus"] => ({
+  attempt: 1,
+  row: 1,
+  stage: "ready",
+  picks: [],
+  failed: false,
+  failures: 0,
+});
+/**
+ * Takes one player out of a running round and closes the gap, so every seat
+ * index still points at the right person. The caller has already moved the turn
+ * and any owed drink past this player.
+ */
+export function removeBusPlayer(
+  state: BusState,
+  gone: number,
+  random = Math.random,
+): BusState {
+  // A finished round keeps its result as it was played.
+  if (state.phase === "done") return state;
+  const seat = (index: number) => (index > gone ? index - 1 : index);
+  const seatOrNull = (index: number | null) =>
+    index === null || index === gone ? null : seat(index);
+  const stay = <T>(items: T[]) => items.filter((_, index) => index !== gone);
+  const seats = (indexes: number[]) =>
+    indexes.filter((index) => index !== gone).map(seat);
+  const players = stay(state.players);
+  const ready = seats(state.phaseIntro?.ready ?? []);
+  const next: BusState = {
+    ...state,
+    players,
+    hands: stay(state.hands),
+    guessHands: stay(state.guessHands),
+    dealResults: state.dealResults
+      .filter((result) => result.player !== gone)
+      .map((result) => ({
+        ...result,
+        player: seat(result.player),
+        recipient: seatOrNull(result.recipient),
+      })),
+    pendingDrinks: state.pendingDrinks
+      .filter((drink) => drink.player !== gone)
+      .map((drink) => ({
+        ...drink,
+        // Guess drinks are matched to their result by seat.
+        id: drink.id.startsWith("deal:")
+          ? `deal:${seat(state.deal.player)}:${state.deal.question}`
+          : drink.id,
+        player: seat(drink.player),
+        from: seatOrNull(drink.from),
+      })),
+    phaseIntro:
+      state.phaseIntro && ready.length < players.length
+        ? { ...state.phaseIntro, ready }
+        : null,
+    deal: {
+      ...state.deal,
+      player: seatOrNull(state.deal.player) ?? 0,
+      recipient: seatOrNull(state.deal.recipient),
+    },
+    table: {
+      ...state.table,
+      viewer: seatOrNull(state.table.viewer),
+      recipient: seatOrNull(state.table.recipient),
+      actor: seatOrNull(state.table.actor),
+    },
+    driverCandidates: seats(state.driverCandidates),
+    drivers: seats(state.drivers),
+  };
+  // Without anyone on the bus, whoever now has most cards left takes it.
+  if (
+    next.phase === "driver" ||
+    (next.phase === "bus" && next.drivers.length === 0)
+  )
+    return finishH({
+      ...next,
+      pyramid: cardDeck(random).slice(0, PYRAMID_CARD_COUNT),
+      bus: firstAttempt(),
+    });
+  return next;
 }
 export type BusAction =
   | { type: "confirm-deal" }

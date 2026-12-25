@@ -91,7 +91,22 @@ hubens README beskriver. Vite videresender `/api/auth`, `/api/profile` og
 Romtilgang ligger i minnet. Ved oppfriskning åpner invitasjonslenken romkoden;
 logg inn og velg **Bli med** for å gjenopprette plassen. Den bekreftede kontoen
 beholder samme spiller-ID og får et nytt privat romtegn. Bruk **Forlat rom**
-for å gi vertskapet videre; det å lukke fanen fjerner ikke medlemskapet.
+for å gi vertskapet videre.
+
+### Når noen forsvinner
+
+Runden fortsetter uten en spiller som går, så lenge minst to er igjen. Kortene
+deres tas ut, og turer, klarstatus og drikkebekreftelser som ventet på dem, hoppes
+over. Forsvinner den eneste på bussen, tar den med flest kort igjen over.
+
+- **Lukket vindu eller mistet nett:** spilleren vises som «Frakoblet». Venter
+  runden på spilleren, fjernes hen etter ett minutt (`AWAY_MS`). Den som er
+  frakoblet uten å holde igjen spillet, beholder plassen.
+- **Inaktiv spiller:** verten kan når som helst velge **Fjern** under «Gjengen».
+- **Verten forsvinner:** en tilkoblet spiller blir vert etter ett minutt i spill
+  og tre minutter i lobbyen.
+
+En fjernet spiller kan bli med igjen når rommet er i lobbyen.
 
 ## Utvikling og verifikasjon
 

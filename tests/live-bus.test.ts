@@ -399,7 +399,7 @@ test("only the drinker can confirm; turns stay blocked until wrong or assigned d
   );
 });
 
-test("the bus cannot start with more than eight phones, and leaving ends the round", () => {
+test("the bus cannot start with more than eight phones", () => {
   const room = createRoom("123A", "Ada");
   const host = room.members[0];
   for (let index = 0; index < 8; index++)
@@ -416,14 +416,6 @@ test("the bus cannot start with more than eight phones, and leaving ends the rou
     /høyst 8/,
   );
   assert.equal(room.phase, "lobby");
-
-  const game = setup(["Emil", "Siri", "Ola"]);
-  applyRoomAction(game.room, game.others[2], {
-    action: "leave",
-    version: game.room.version,
-  });
-  assert.equal(game.room.phase, "lobby");
-  assert.equal(game.room.bus, null);
 });
 
 test("a player may choose an earlier revealed H card while the next card stays covered", () => {

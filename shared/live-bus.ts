@@ -4,6 +4,7 @@ import {
   hEffect,
   playBus,
   pyramidPenalty,
+  removeBusPlayer,
   type BusAction,
   type BusGuess,
   type BusState,
@@ -165,9 +166,13 @@ function apply(
   const next = playBus(state, action, random);
   if (next === state)
     throw new RoomError("Det trekket går ikke akkurat nå.", 409);
-  const settled = settle(next);
+  return introduce(state, settle(next));
+}
+
+/** Every new phase opens with an intro that waits for all the players. */
+function introduce(before: BusState, settled: BusState): BusState {
   if (
-    settled.phase !== state.phase &&
+    settled.phase !== before.phase &&
     (settled.phase === "deal" ||
       settled.phase === "h" ||
       settled.phase === "bus")
@@ -178,6 +183,30 @@ function apply(
     };
   }
   return settled;
+}
+
+/** Clears one drink, and moves the round on when it was the last one owed. */
+function settleDrink(
+  state: BusState,
+  drinkId: string,
+  random: () => number,
+): BusState {
+  const next = {
+    ...state,
+    pendingDrinks: state.pendingDrinks.filter(
+      (pending) => pending.id !== drinkId,
+    ),
+  };
+  if (next.pendingDrinks.length) return next;
+  if (
+    next.phase === "deal" &&
+    next.deal.stage === "feedback" &&
+    (!next.deal.correct || next.deal.recipient !== null)
+  )
+    return apply(next, { type: "next-player" }, random);
+  if (next.phase === "bus" && next.bus.stage === "feedback" && next.bus.failed)
+    return apply(next, { type: "retry-bus" }, random);
+  return next;
 }
 
 export function busMove(
@@ -201,27 +230,7 @@ export function busMove(
       throw new RoomError("Denne bekreftelsen er ikke aktiv lenger.", 409);
     if (drink.player !== me)
       throw new RoomError("Bare den som skal drikke kan bekrefte.", 403);
-    let next = {
-      ...state,
-      pendingDrinks: state.pendingDrinks.filter(
-        (pending) => pending.id !== drink.id,
-      ),
-    };
-    if (
-      !next.pendingDrinks.length &&
-      next.phase === "deal" &&
-      next.deal.stage === "feedback" &&
-      (!next.deal.correct || next.deal.recipient !== null)
-    )
-      next = apply(next, { type: "next-player" }, random);
-    else if (
-      !next.pendingDrinks.length &&
-      next.phase === "bus" &&
-      next.bus.stage === "feedback" &&
-      next.bus.failed
-    )
-      next = apply(next, { type: "retry-bus" }, random);
-    room.bus = next;
+    room.bus = settleDrink(state, drink.id, random);
     return;
   }
   if (state.pendingDrinks.length)
@@ -386,12 +395,87 @@ export function busMove(
   if (move === "next-h") room.busPlays = [];
 }
 
-/** A player leaving takes their cards with them; the bus cannot go on without a driver. */
-export function dropBusPlayer(room: Room, memberId: string): void {
-  if (!room.bus || seat(room.bus, memberId) < 0) return;
-  room.bus = null;
-  room.busPlays = [];
-  if (room.game === "bus") room.phase = "lobby";
+/**
+ * A player leaving takes their cards with them and the round goes on: whatever
+ * the table was waiting for them to do is skipped. Only when fewer than two
+ * players are left does the room go back to the lobby.
+ */
+export function dropBusPlayer(
+  room: Room,
+  memberId: string,
+  random = Math.random,
+): void {
+  if (!room.bus) return;
+  const gone = seat(room.bus, memberId);
+  if (gone < 0) return;
+  if (room.bus.players.length <= 2 || room.members.length < 2) {
+    room.bus = null;
+    room.busPlays = [];
+    if (room.game === "bus") room.phase = "lobby";
+    return;
+  }
+  let state = room.bus;
+  if (state.phase === "done") return;
+  for (const drink of state.pendingDrinks.filter(
+    (drink) => drink.player === gone,
+  ))
+    state = settleDrink(state, drink.id, random);
+  if (state.phase === "deal" && state.deal.player === gone)
+    state = apply(
+      {
+        ...state,
+        pendingDrinks: [],
+        deal: {
+          ...state.deal,
+          stage: "feedback",
+          correct: false,
+          recipient: null,
+        },
+      },
+      { type: "next-player" },
+      random,
+    );
+  const next = settle(removeBusPlayer(state, gone, random));
+  // A new driver after the old one left the bus needs the pyramid intro too.
+  const newDriver =
+    state.phase === "bus" && state.drivers.every((driver) => driver === gone);
+  room.bus = introduce(newDriver ? { ...state, phase: "driver" } : state, next);
+  if (room.bus.phase === "driver" || room.bus.phase === "done")
+    room.bus.phaseIntro = null;
+  room.busPlays = room.busPlays
+    .filter((play) => play.player !== gone && play.recipient !== gone)
+    .map((play) => ({
+      ...play,
+      player: play.player > gone ? play.player - 1 : play.player,
+      recipient: play.recipient > gone ? play.recipient - 1 : play.recipient,
+    }));
+}
+
+/**
+ * The players the round cannot continue without. The host's own moves are not
+ * counted; `isAway` tells whether anyone on the bus is still there to pick.
+ */
+export function busWaitingFor(
+  state: BusState,
+  isAway: (memberId: string) => boolean,
+): string[] {
+  const ids = (seats: number[]) => seats.map((index) => state.players[index].id);
+  if (state.phase === "done") return [];
+  if (state.pendingDrinks.length)
+    return ids([...new Set(state.pendingDrinks.map((drink) => drink.player))]);
+  const intro = state.phaseIntro;
+  if (intro)
+    return ids(
+      state.players.map((_, index) => index).filter(
+        (index) => !intro.ready.includes(index),
+      ),
+    );
+  if (state.phase === "deal") return ids([state.deal.player]);
+  if (state.phase === "bus") {
+    const drivers = ids(state.drivers);
+    return drivers.every(isAway) ? drivers : [];
+  }
+  return [];
 }
 
 export function busView(room: Room, memberId: string): LiveBusView | null {

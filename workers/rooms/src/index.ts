@@ -4,7 +4,9 @@ import {
   createRoom,
   joinRoom,
   normalizeRoom,
+  presenceWake,
   publicRoom,
+  updatePresence,
   IDLE_MS,
   ROOM_CODE,
   RoomError,
@@ -13,7 +15,15 @@ import type { Room } from "../../../shared/rooms.ts";
 import { nextWake, tick } from "../../../shared/live-games.ts";
 import { verifyAccount } from "../../../shared/auth.ts";
 type Result = { status: number; data: object };
-type SocketIdentity = { id: string; expires: number; token: string };
+type SocketIdentity = {
+  id: string;
+  expires: number;
+  token: string;
+  opened?: number;
+};
+/** Phones ping every 20 s, a throttled background tab about once a minute. */
+const SILENT_MS = 90_000;
+const PRESENCE_CHECK_MS = 30_000;
 const fail = (error: string, status = 400): Result => ({
   status,
   data: { error },
@@ -49,7 +59,9 @@ export class SipZoneRoom extends DurableObject<Env> {
           player.id === identity.id && player.token === identity.token,
       );
       try {
-        if (identity.expires <= Date.now() || !member)
+        if (!room.members.some((player) => player.id === identity.id))
+          socket.close(4003, "Du er ikke lenger med i rommet.");
+        else if (identity.expires <= Date.now() || !member)
           socket.close(4001, "Bli med i rommet igjen.");
         else socket.send(JSON.stringify(publicRoom(room, member.id)));
       } catch {
@@ -57,9 +69,50 @@ export class SipZoneRoom extends DurableObject<Env> {
       }
     }
   }
+  /**
+   * Members with a live connection. A phone that loses its network never closes
+   * the socket, so a socket that has stopped pinging does not count.
+   */
+  private online(room: Room, closing?: WebSocket) {
+    const online = new Set<string>();
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket === closing || socket.readyState !== WebSocket.OPEN) continue;
+      const identity: SocketIdentity = socket.deserializeAttachment();
+      const heard = Math.max(
+        identity.opened ?? 0,
+        this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0,
+      );
+      if (
+        Date.now() - heard < SILENT_MS &&
+        room.members.some(
+          (member) =>
+            member.id === identity.id && member.token === identity.token,
+        )
+      )
+        online.add(identity.id);
+    }
+    return online;
+  }
+  /** Records who is connected, and tells everyone when that changed the room. */
+  private checkPresence(room: Room, closing?: WebSocket) {
+    const change = updatePresence(room, this.online(room, closing));
+    this.save(room);
+    if (change !== "unchanged") this.broadcast(room);
+  }
   /** The next timed event, or the point where an unused room is checked for deletion. */
   private wake(room: Room) {
-    return Math.max(Math.min(nextWake(room), (room.activeAt ?? Date.now()) + IDLE_MS), Date.now() + 1000);
+    return Math.max(
+      Math.min(
+        nextWake(room),
+        presenceWake(room),
+        (room.activeAt ?? Date.now()) + IDLE_MS,
+        // Lost connections are only noticed by looking for missing pings.
+        this.ctx.getWebSockets().length
+          ? Date.now() + PRESENCE_CHECK_MS
+          : Infinity,
+      ),
+      Date.now() + 1000,
+    );
   }
   /** Wakes the room for its next timed event, such as a potato going off. */
   private schedule(room: Room) {
@@ -102,7 +155,13 @@ export class SipZoneRoom extends DurableObject<Env> {
           member = room.members.find(
             (player) => player.account === account && player.token === token,
           );
-          if (!member) return fail("Bli med i rommet igjen.", 401);
+          if (!member)
+            return fail(
+              room.members.some((player) => player.account === account)
+                ? "Bli med i rommet igjen."
+                : "Du er ikke lenger med i rommet.",
+              401,
+            );
           if (method === "GET") {
             // Polling keeps the room alive, but is persisted at most once a minute.
             if (Date.now() - (room.activeAt ?? 0) > 60_000) {
@@ -119,6 +178,8 @@ export class SipZoneRoom extends DurableObject<Env> {
             return { status: 200, data: { ticket: member.ticket } };
           }
           applyRoomAction(room, member, input);
+          // The round may now be waiting for somebody who is gone.
+          updatePresence(room, this.online(room));
         }
       }
       room.activeAt = Date.now();
@@ -169,7 +230,10 @@ export class SipZoneRoom extends DurableObject<Env> {
       id: member.id,
       expires: Math.min(member.authExpires!, room.expires),
       token: member.token,
+      opened: Date.now(),
     } satisfies SocketIdentity);
+    this.checkPresence(room);
+    this.schedule(room);
     pair[1].send(JSON.stringify(publicRoom(room, member.id)));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -179,6 +243,16 @@ export class SipZoneRoom extends DurableObject<Env> {
   }
   webSocketClose(socket: WebSocket) {
     socket.close(1000, "Tilkoblingen er lukket.");
+    this.lost(socket);
+  }
+  webSocketError(socket: WebSocket) {
+    this.lost(socket);
+  }
+  private lost(socket: WebSocket) {
+    const room = this.read();
+    if (!room?.members.length) return;
+    this.checkPresence(room, socket);
+    this.schedule(room);
   }
   async alarm() {
     const room = this.read();
@@ -189,6 +263,7 @@ export class SipZoneRoom extends DurableObject<Env> {
         this.save(room);
         this.broadcast(room);
       }
+      this.checkPresence(room);
       await this.ctx.storage.setAlarm(this.wake(room));
       return;
     }

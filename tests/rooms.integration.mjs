@@ -188,3 +188,68 @@ test("real Worker: auth, rooms, WebSockets, anonymous votes, recovery and host t
     socket.close();
   }
 });
+
+test("real Worker: a closed window shows as offline and the host can kick mid-round", async () => {
+  const code = "456B";
+  const names = ["Ada", "Emil", "Siri"];
+  const people = [];
+  for (const name of names) {
+    const auth = await account(name);
+    const entered = await call(
+      auth,
+      "",
+      { action: people.length ? "join" : "create" },
+      code,
+    );
+    assert.equal(entered.status, 200);
+    const token = entered.data.token;
+    const { data } = await call(auth, token, { action: "ticket" }, code);
+    const socket = new WebSocket(
+      `${base.replace("http:", "ws:")}${code}/socket?ticket=${data.ticket}`,
+    );
+    await waitFor(socket, (view) => view.code === code);
+    people.push({ auth, token, socket, id: entered.data.you });
+  }
+  const [ada, emil, siri] = people;
+  try {
+    const act = async (person, input) =>
+      call(
+        person.auth,
+        person.token,
+        {
+          version: (await call(person.auth, person.token, undefined, code)).data
+            .version,
+          ...input,
+        },
+        code,
+      );
+    await act(ada, { action: "settings", game: "bus", category: "all" });
+    const started = await act(ada, { action: "start" });
+    assert.equal(started.status, 200);
+    assert.ok(started.data.members.every((member) => !member.away));
+    const offline = waitFor(ada.socket, (view) =>
+      view.members.some((member) => member.id === siri.id && member.away),
+    );
+    siri.socket.close();
+    assert.ok((await offline).waitingFor.includes(siri.id));
+
+    assert.equal(
+      (await act(emil, { action: "kick", target: siri.id })).status,
+      403,
+    );
+    const shown = waitFor(emil.socket, (view) => view.members.length === 2);
+    const kicked = await act(ada, { action: "kick", target: siri.id });
+    assert.equal(kicked.status, 200);
+    assert.equal((await shown).phase, "playing");
+    assert.equal((await call(siri.auth, siri.token, undefined, code)).status, 401);
+
+    const closed = new Promise((resolve) =>
+      emil.socket.addEventListener("close", (event) => resolve(event.code)),
+    );
+    const ended = await act(ada, { action: "kick", target: emil.id });
+    assert.equal(ended.data.phase, "lobby");
+    assert.equal(await closed, 4003);
+  } finally {
+    for (const { socket } of people) socket.close();
+  }
+});

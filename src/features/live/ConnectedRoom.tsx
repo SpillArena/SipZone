@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Check, Copy, Wifi, WifiOff } from "lucide-react";
+import { Check, Copy, UserMinus, Wifi, WifiOff } from "lucide-react";
 import { useI18n } from "../../i18n";
 import type { RoomView } from "../../../shared/rooms";
 import {
@@ -13,6 +13,7 @@ import type { Access } from "./api";
 import { TurnBanner } from "../../games/GameControls";
 import { LiveBoard } from "./LiveBoard";
 import { Avatar, PlayerChip } from "./PlayerChip";
+import { Dialog } from "../../ui/Dialog";
 
 const scene = (room: RoomView) => {
   const bus = room.live?.kind === "bus" ? room.live : null;
@@ -35,8 +36,10 @@ export function ConnectedRoom({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [kicking, setKicking] = useState<string | null>(null);
   const alive = useRef(true);
   const lock = useRef(false);
+  const leaving = useRef(false);
   const latestRoom = useRef<RoomView | null>(null);
   const transition = useRef<ViewTransition | null>(null);
   const updateRoom = useCallback((incoming: RoomView) => {
@@ -74,6 +77,13 @@ export function ConnectedRoom({
     let retry: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     let failures = 0;
+    // Take the board away too: an open drink dialog would block the way out.
+    const ended = (message: string) => {
+      transition.current?.skipTransition();
+      latestRoom.current = null;
+      setRoom(null);
+      setError(message);
+    };
     const connect = async () => {
       try {
         const view = await roomRequest(
@@ -114,13 +124,15 @@ export function ConnectedRoom({
           }
         };
         socket.onclose = (event) => {
-          if (disposed) return;
+          if (disposed || leaving.current) return;
           setConnected(false);
-          if ([4001, 4004].includes(event.code)) {
-            setError(
+          if ([4001, 4003, 4004].includes(event.code)) {
+            ended(
               event.code === 4004
                 ? "Rommet har utløpt."
-                : "Romtilgangen er utløpt. Bli med igjen.",
+                : event.code === 4003
+                  ? "Du er ikke lenger med i rommet. Bli med igjen når gjengen er i lobbyen."
+                  : "Romtilgangen er utløpt. Bli med igjen.",
             );
             return;
           }
@@ -133,16 +145,20 @@ export function ConnectedRoom({
       } catch (caught) {
         if (disposed) return;
         setConnected(false);
-        setError(
-          caught instanceof Error ? caught.message : "Forbindelsen ble brutt.",
+        const message =
+          caught instanceof Error ? caught.message : "Forbindelsen ble brutt.";
+        if (
+          caught instanceof LiveError &&
+          [401, 404, 410].includes(caught.status)
+        ) {
+          ended(message);
+          return;
+        }
+        setError(message);
+        retry = setTimeout(
+          () => void connect(),
+          Math.min(1000 * 2 ** failures++, 10_000),
         );
-        if (!(
-          caught instanceof LiveError && [401, 404, 410].includes(caught.status)
-        ))
-          retry = setTimeout(
-            () => void connect(),
-            Math.min(1000 * 2 ** failures++, 10_000),
-          );
       }
     };
     void connect();
@@ -161,6 +177,7 @@ export function ConnectedRoom({
   const action = async (input: Record<string, unknown>) => {
     if (lock.current || !room) return false;
     lock.current = true;
+    leaving.current = input.action === "leave";
     setBusy(true);
     setError("");
     try {
@@ -175,6 +192,7 @@ export function ConnectedRoom({
       return true;
     } catch (caught) {
       if (!alive.current) return false;
+      leaving.current = false;
       setError(caught instanceof Error ? caught.message : "Prøv igjen.");
       try {
         updateRoom(await roomRequest(access.code, access.token));
@@ -221,6 +239,17 @@ export function ConnectedRoom({
   const host = room?.you === room?.host;
   const info = room ? liveGame(room.game) : undefined;
   const cards = Boolean(room?.prompt);
+  const kickTarget =
+    host && room?.members.find((member) => member.id === kicking);
+  // Someone who left matters to the table only when the round needs them.
+  const missing =
+    room?.phase === "playing"
+      ? room.members.filter(
+          (member) =>
+            member.away &&
+            (member.id === room.host || room.waitingFor.includes(member.id)),
+        )
+      : [];
   const compactDeal =
     room?.live?.kind === "bus" &&
     room.live.phase === "deal" &&
@@ -261,7 +290,7 @@ export function ConnectedRoom({
           {error}
         </p>
       )}
-      {!room && <p role="status">{t("Henter rommet …", "Loading room …")}</p>}
+      {!room && !error && <p role="status">{t("Henter rommet …", "Loading room …")}</p>}
       {room && (
         <>
           <details className="room-roster" open={room.phase === "lobby"}>
@@ -275,7 +304,7 @@ export function ConnectedRoom({
               {room.members.map((member) => (
                 <li
                   key={member.id}
-                  className={member.id === room.you ? "is-you" : ""}
+                  className={`${member.id === room.you ? "is-you" : ""}${member.away ? " is-away" : ""}`}
                 >
                   <PlayerChip name={member.name}>
                     {(member.id === room.host || member.id === room.you) && (
@@ -287,7 +316,27 @@ export function ConnectedRoom({
                         {member.id === room.you && t("Deg", "You")}
                       </small>
                     )}
+                    {member.away && (
+                      <small className="room-member-away">
+                        {t("Frakoblet", "Offline")}
+                      </small>
+                    )}
                   </PlayerChip>
+                  {host && member.id !== room.you && (
+                    <button
+                      type="button"
+                      className="room-kick"
+                      disabled={busy || !connected}
+                      aria-label={t(
+                        `Fjern ${member.name}`,
+                        `Remove ${member.name}`,
+                      )}
+                      onClick={() => setKicking(member.id)}
+                    >
+                      <UserMinus size={14} aria-hidden="true" />
+                      {t("Fjern", "Remove")}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -303,6 +352,82 @@ export function ConnectedRoom({
               </button>
             )}
           </details>
+          {missing.map((member) => (
+            <div key={member.id} className="room-missing" role="status">
+              <p>
+                <strong>
+                  {t(
+                    `${member.name} er frakoblet.`,
+                    `${member.name} is offline.`,
+                  )}
+                </strong>{" "}
+                {room.waitingFor.includes(member.id)
+                  ? t(
+                      "Spillet går videre uten spilleren etter ett minutt.",
+                      "The game goes on without them after a minute.",
+                    )
+                  : t(
+                      "En annen blir vert etter ett minutt.",
+                      "Someone else becomes host after a minute.",
+                    )}
+              </p>
+              {host && (
+                <button
+                  className="button secondary"
+                  disabled={busy || !connected}
+                  onClick={() =>
+                    void action({ action: "kick", target: member.id })
+                  }
+                >
+                  {t("Gå videre nå", "Go on now")}
+                </button>
+              )}
+            </div>
+          ))}
+          {kickTarget && (
+            <Dialog
+              title={t(
+                `Fjerne ${kickTarget.name}?`,
+                `Remove ${kickTarget.name}?`,
+              )}
+              onClose={() => setKicking(null)}
+            >
+              <p>
+                {room.phase === "lobby"
+                  ? t(
+                      "Spilleren kan bli med igjen med romkoden.",
+                      "They can join again with the room code.",
+                    )
+                  : room.members.length <= (info?.min ?? 2)
+                    ? t(
+                        "Dere blir for få til å fortsette, så runden avsluttes og dere går til lobbyen.",
+                        "Too few players remain, so the round ends and you go to the lobby.",
+                      )
+                    : t(
+                        "Runden fortsetter uten spilleren, som kan bli med igjen når dere er i lobbyen.",
+                        "The round goes on without them. They can join again once you are in the lobby.",
+                      )}
+              </p>
+              <div className="actions">
+                <button
+                  className="button primary"
+                  disabled={busy || !connected}
+                  onClick={async () => {
+                    await action({ action: "kick", target: kickTarget.id });
+                    setKicking(null);
+                  }}
+                >
+                  {t("Fjern spilleren", "Remove player")}
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => setKicking(null)}
+                >
+                  {t("Avbryt", "Cancel")}
+                </button>
+              </div>
+            </Dialog>
+          )}
           {room.phase === "lobby" ? (
             <div className="panel live-lobby">
               <p className="eyebrow">

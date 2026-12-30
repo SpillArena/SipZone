@@ -1583,6 +1583,49 @@ fieldset {
   font-size: 9px;
   color: var(--muted);
 }
+.room-members .is-away .live-avatar {
+  opacity: 0.45;
+}
+.room-members .room-member-away {
+  color: var(--ink);
+  font-weight: 700;
+}
+.room-kick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.room-kick:hover:not(:disabled) {
+  color: var(--ink);
+}
+.room-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0 0 18px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.room-missing p {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 .live-lobby {
   max-width: 600px;
   margin-inline: auto;

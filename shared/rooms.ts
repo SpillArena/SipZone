@@ -18,6 +18,7 @@ import type { LiveGame, LiveView, Potato } from "./live-games.ts";
 import type { BusState } from "./bus.ts";
 import {
   busMove,
+  busWaitingFor,
   dropBusPlayer,
   normalizeLiveBus,
   type BusPlay,
@@ -28,12 +29,18 @@ export const PARTY_CODE = /^[ABCDEFGHJKMNPQRSTVWXYZ]{4}$/;
 export const ROOM_CODE = /^(?:\d{3}[A-Z]|[ABCDEFGHJKMNPQRSTVWXYZ]{4})$/;
 export const IDLE_MS = 10 * 60 * 1000;
 export const ROOM_TTL = 24 * 60 * 60 * 1000;
+/** How long a disconnected player may hold up the round before being removed. */
+export const AWAY_MS = 60 * 1000;
+/** In the lobby people switch apps to share the code, so the host gets longer. */
+export const LOBBY_HOST_AWAY_MS = 3 * 60 * 1000;
 export interface Member extends Player {
   account: string;
   token: string;
   ticket?: string;
   ticketExpires?: number;
   authExpires?: number;
+  /** Set while none of this player's phones are connected. */
+  away?: boolean;
 }
 export interface Room {
   code: string;
@@ -43,6 +50,10 @@ export interface Room {
   expires: number;
   /** Last time anyone used the room over HTTP; with no socket open, a room idle for IDLE_MS is deleted. */
   activeAt?: number;
+  /** Disconnected members the round waits for, and since when. */
+  waits?: Record<string, number>;
+  /** Since when the host has been gone while others were here. */
+  hostAwaySince?: number;
   game: LiveGame;
   category: Category;
   phase: "lobby" | "playing";
@@ -71,7 +82,9 @@ export interface Room {
 export interface RoomView {
   code: string;
   host: string;
-  members: Player[];
+  members: (Player & { away?: boolean })[];
+  /** Members the round cannot continue without right now. */
+  waitingFor: string[];
   version: number;
   expires: number;
   you: string;
@@ -185,23 +198,16 @@ export function applyRoomAction(
     )
       throw new RoomError("Velg en spiller i rommet.");
     room.votes[member.id] = input.target;
-  } else if (action === "leave") {
-    room.members = room.members.filter((player) => player.id !== member.id);
-    room.votes = Object.fromEntries(
-      Object.entries(room.votes).filter(
-        ([voter, target]) => voter !== member.id && target !== member.id,
-      ),
-    );
-    if (room.host === member.id) room.host = room.members[0]?.id ?? "";
-    dropPlayer(room, member.id);
-    dropBusPlayer(room, member.id);
-    dropTablePlayer(room, member.id);
-    if (room.members.length < 2) {
-      room.phase = "lobby";
-      room.votes = {};
-      room.revealed = false;
-      room.potato = null;
-    }
+  } else if (action === "leave") removeMember(room, member.id, random);
+  else if (action === "kick") {
+    // Names one player, so it stays valid when the room has moved on meanwhile.
+    if (member.id !== room.host)
+      throw new RoomError("Bare verten kan fjerne spillere.", 403);
+    if (input.target === member.id)
+      throw new RoomError("Bruk «Forlat rom» for å gå selv.");
+    if (!room.members.some((player) => player.id === input.target))
+      throw new RoomError("Spilleren er ikke i rommet lenger.", 409);
+    removeMember(room, String(input.target), random);
   } else {
     const finishedBusLobby =
       action === "lobby" && room.game === "bus" && room.bus?.phase === "done";
@@ -265,6 +271,104 @@ export function applyRoomAction(
   }
   room.version++;
 }
+/** Takes a player out of the room; the others carry on where they were. */
+function removeMember(room: Room, id: string, random = Math.random): void {
+  room.members = room.members.filter((player) => player.id !== id);
+  room.votes = Object.fromEntries(
+    Object.entries(room.votes).filter(
+      ([voter, target]) => voter !== id && target !== id,
+    ),
+  );
+  if (room.host === id)
+    room.host = (room.members.find((player) => !player.away) ?? room.members[0])
+      ?.id ?? "";
+  dropPlayer(room, id);
+  dropBusPlayer(room, id, random);
+  dropTablePlayer(room, id);
+  if (room.members.length < 2) {
+    room.phase = "lobby";
+    room.votes = {};
+    room.revealed = false;
+    room.potato = null;
+  }
+}
+function waitingFor(room: Room): string[] {
+  if (room.phase !== "playing" || room.game !== "bus" || !room.bus) return [];
+  const away = new Set(
+    room.members.filter((member) => member.away).map((member) => member.id),
+  );
+  return busWaitingFor(room.bus, (id) => away.has(id));
+}
+/**
+ * Compares the room with who is connected right now. Someone who is gone and
+ * holds up the round is removed after AWAY_MS, and an absent host hands over
+ * the room. Players the round is not waiting for keep their seat, so a locked
+ * phone between turns costs nothing. While nobody is connected nothing happens.
+ */
+export function updatePresence(
+  room: Room,
+  online: ReadonlySet<string>,
+  now = Date.now(),
+  random = Math.random,
+): "unchanged" | "presence" | "room" {
+  let presence = false;
+  for (const member of room.members) {
+    const away = !online.has(member.id);
+    if (away === Boolean(member.away)) continue;
+    presence = true;
+    if (away) member.away = true;
+    else delete member.away;
+  }
+  if (!room.members.some((member) => !member.away)) {
+    room.waits = {};
+    delete room.hostAwaySince;
+    return presence ? "presence" : "unchanged";
+  }
+  let changed = false;
+  const host = room.members.find((member) => member.id === room.host);
+  if (host?.away) {
+    room.hostAwaySince ??= now;
+    if (now >= hostDeadline(room)!) {
+      room.host = room.members.find((member) => !member.away)!.id;
+      changed = true;
+    }
+  }
+  if (!host?.away || changed) delete room.hostAwaySince;
+  const track = () => {
+    const before = room.waits ?? {};
+    const blocking = new Set(waitingFor(room));
+    room.waits = Object.fromEntries(
+      room.members
+        .filter((member) => member.away && blocking.has(member.id))
+        .map((member) => [member.id, before[member.id] ?? now]),
+    );
+  };
+  track();
+  for (const [id, since] of Object.entries(room.waits ?? {}))
+    // An earlier removal in this loop may already have ended the round.
+    if (now - since >= AWAY_MS && waitingFor(room).includes(id)) {
+      removeMember(room, id, random);
+      changed = true;
+    }
+  if (changed) {
+    track();
+    room.version++;
+    return "room";
+  }
+  return presence ? "presence" : "unchanged";
+}
+const hostDeadline = (room: Room) =>
+  room.hostAwaySince === undefined
+    ? undefined
+    : room.hostAwaySince +
+      (room.phase === "lobby" ? LOBBY_HOST_AWAY_MS : AWAY_MS);
+/** When updatePresence next has something to do on its own. */
+export function presenceWake(room: Room): number {
+  return Math.min(
+    hostDeadline(room) ?? Infinity,
+    ...Object.values(room.waits ?? {}).map((since) => since + AWAY_MS),
+  );
+}
 /** Fills fields that rooms saved before a game was added do not have. */
 export function normalizeRoom(room: Room): Room {
   room.scores ??= {};
@@ -283,7 +387,12 @@ export function publicRoom(room: Room, memberId: string): RoomView {
   return {
     code: room.code,
     host: room.host,
-    members,
+    members: room.members.map(({ id, name, away }) => ({
+      id,
+      name,
+      ...(away ? { away } : {}),
+    })),
+    waitingFor: waitingFor(room),
     version: room.version,
     expires: room.expires,
     you: memberId,

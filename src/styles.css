@@ -122,8 +122,9 @@ main:focus {
   display: flex;
   flex-direction: column;
 }
-.arena-header {
-  background: var(--bg);
+/* the coral start panel scrolls under the glass header; thicker glass keeps the text readable */
+:root {
+  --arena-glass-strength: 84%;
 }
 /* Header proportions match ScribbleBot's studio header. */
 .arena-header-row {

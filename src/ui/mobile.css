@@ -1,0 +1,10 @@
+/* SipZone on phones: main controls in reach of the thumb, on the shared glass. */
+@media (max-width: 720px) {
+  html body :is(.bus-drawer, .bus-hand-dock) { border-radius: 24px 24px 0 0;
+    background: var(--arena-glass-sheen), var(--arena-glass-thick);
+    -webkit-backdrop-filter: var(--arena-glass-blur); backdrop-filter: var(--arena-glass-blur);
+    border: 0; 
+    box-shadow: var(--arena-glass-shadow), inset 0 0 0 1px var(--arena-glass-faint), inset 0 1px 0 var(--arena-glass-shine); }
+  /* in a game the controls are at the bottom, so the reminder goes under the header */
+  html body:has(:is(.bus-drawer, .bus-hand-dock)) .sac-reminder.sac-reminder { top: calc(env(safe-area-inset-top, 0px) + 72px); bottom: auto; }
+}

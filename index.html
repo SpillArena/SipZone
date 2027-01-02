@@ -13,6 +13,14 @@
     <meta name="description" content="Kort på bordet. Gjengen samlet. SipZone fra SpillArena samler norske drikkeleker for vors, hyttetur og spillkveld." />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <title>SipZone · Gode venner. Dårlige unnskyldninger.</title>
+    <script>
+      // The saved theme, before the first paint. src/i18n.tsx keeps it up to date afterwards.
+      try {
+        var theme = localStorage.getItem("theme");
+        if (theme === "light" || (theme === "system" && !matchMedia("(prefers-color-scheme: dark)").matches))
+          document.documentElement.dataset.theme = "light";
+      } catch (error) { /* blocked storage: the dark default */ }
+    </script>
     <link rel="stylesheet" href="/game-information.css" />
 </head>
   <body><div id="root"><main class="spillarena-game-information"><h1>SipZone: festleker på én mobil eller flere enheter</h1><p>SipZone samler festleker for en gruppe som sitter sammen. Dere kan dele én mobil eller bruke hver deres enhet med SipZone Live. Innholdet omtaler alkohol og er beregnet på voksne.</p><p>JavaScript må være aktivert for å spille. Du kan lese spillereglene nedenfor. / Enable JavaScript to play; the rules remain available below.</p></main></div><script type="module" src="/src/main.tsx"></script><!--game-information-->

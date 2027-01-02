@@ -7,7 +7,7 @@ import {
   availableLiveGames,
   liveGame,
   type LiveGame,
-} from "../../../shared/live-games";
+} from "../../../shared/live-catalog";
 import { LiveError, roomRequest } from "./api";
 import type { Access } from "./api";
 import { TurnBanner } from "../../games/GameControls";
@@ -31,7 +31,7 @@ export function ConnectedRoom({
   onLeave: () => void;
 }) {
   const { t } = useI18n();
-  const [room, setRoom] = useState<RoomView | null>(null);
+  const [room, setRoom] = useState<RoomView | null>(access.room ?? null);
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,13 +40,19 @@ export function ConnectedRoom({
   const alive = useRef(true);
   const lock = useRef(false);
   const leaving = useRef(false);
-  const latestRoom = useRef<RoomView | null>(null);
+  const latestRoom = useRef<RoomView | null>(access.room ?? null);
   const transition = useRef<ViewTransition | null>(null);
+  const sceneWaiting = useRef(false);
   const updateRoom = useCallback((incoming: RoomView) => {
     const current = latestRoom.current;
     if (current?.code === incoming.code && incoming.version < current.version)
       return;
+    // Every move arrives twice, as the answer to the request and over the socket.
+    if (current && JSON.stringify(current) === JSON.stringify(incoming)) return;
     latestRoom.current = incoming;
+    // The browser is still taking its picture of the old scene. Drawing now would put the new
+    // scene in that picture; the waiting change shows the latest room anyway.
+    if (sceneWaiting.current) return;
     // Only scene changes use snapshots; turns and cards remain immediately interactive.
     if (
       !current ||
@@ -59,7 +65,9 @@ export function ConnectedRoom({
       return;
     }
     transition.current?.skipTransition();
+    sceneWaiting.current = true;
     const next = document.startViewTransition(() => {
+      sceneWaiting.current = false;
       if (alive.current) flushSync(() => setRoom(latestRoom.current));
     });
     transition.current = next;
@@ -77,6 +85,8 @@ export function ConnectedRoom({
     let retry: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     let failures = 0;
+    // Opening or joining already returned the room. Reconnecting asks for it again.
+    let fetched = Boolean(access.room);
     // Take the board away too: an open drink dialog would block the way out.
     const ended = (message: string) => {
       transition.current?.skipTransition();
@@ -86,14 +96,17 @@ export function ConnectedRoom({
     };
     const connect = async () => {
       try {
-        const view = await roomRequest(
-          access.code,
-          access.token,
-          undefined,
-          controller.signal,
-        );
-        if (disposed) return;
-        updateRoom(view);
+        if (!fetched) {
+          const view = await roomRequest(
+            access.code,
+            access.token,
+            undefined,
+            controller.signal,
+          );
+          if (disposed) return;
+          updateRoom(view);
+        }
+        fetched = false;
         const { ticket } = await roomRequest<{ ticket: string }>(
           access.code,
           access.token,

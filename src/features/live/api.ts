@@ -1,9 +1,12 @@
 import { getToken } from "../../account/session";
-import { PARTY_CODE, type RoomView } from "../../../shared/rooms";
+import { PARTY_CODE } from "../../../shared/room-codes";
+import type { RoomView } from "../../../shared/rooms";
 export interface Access {
   code: string;
   token: string;
   account: string;
+  /** The room as it was when it was opened or joined, so the lobby shows at once. */
+  room?: RoomView;
 }
 export class LiveError extends Error {
   status: number;

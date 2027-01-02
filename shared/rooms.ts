@@ -24,9 +24,7 @@ import {
   type BusPlay,
 } from "./live-bus.ts";
 import { dropTablePlayer, tableMove, type TableState } from "./live-table.ts";
-/** A party code from the SpillArena lobby: four letters, and the room code of whatever game the party opens. */
-export const PARTY_CODE = /^[ABCDEFGHJKMNPQRSTVWXYZ]{4}$/;
-export const ROOM_CODE = /^(?:\d{3}[A-Z]|[ABCDEFGHJKMNPQRSTVWXYZ]{4})$/;
+export * from "./room-codes.ts";
 export const IDLE_MS = 10 * 60 * 1000;
 export const ROOM_TTL = 24 * 60 * 60 * 1000;
 /** How long a disconnected player may hold up the round before being removed. */

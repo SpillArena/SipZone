@@ -3,7 +3,7 @@ import type { LiveBusView } from "../../../shared/live-bus";
 import { Dialog } from "../../ui/Dialog";
 import { PYRAMID_DRINK_DELAY_MS, sips } from "../../games/bus-copy";
 import { PlayingCard } from "../../games/GameControls";
-import { cardLabel } from "../../../shared/engine";
+import { cardLabel } from "../../../shared/cards";
 import { PlayerChip } from "./PlayerChip";
 
 export function BusDrinkConfirmation({

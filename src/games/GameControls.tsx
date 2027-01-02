@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
-import type { Card } from "../../shared/engine";
-import { cardLabel } from "../../shared/engine";
+import type { Card } from "../../shared/cards";
+import { cardLabel } from "../../shared/cards";
 import { useI18n } from "../i18n";
 
 export function TurnBanner({

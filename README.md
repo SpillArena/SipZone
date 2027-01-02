@@ -139,6 +139,13 @@ kontroll og test på en fysisk mobil kommer i tillegg. Live-brettene bruker loka
 romdata og tester ikke tilkoblingen til romserveren. Gjennomgangssiden følger
 ikke med i produksjonsbygget.
 
+### Lasting
+
+Forsiden og Bussruta ligger i hovedpakken. Lekene som er skjult, lastes først når
+de åpnes (`Setup`, `LocalGame` og `OtherBoard`). Importer derfor fra `cards.ts`,
+`live-catalog.ts` og `room-codes.ts` i appen, ikke fra `engine.ts`, `live-games.ts`
+eller `rooms.ts`; de tre siste trekker med seg alle spørsmålene.
+
 ## Struktur
 
 ```text
@@ -160,7 +167,10 @@ src/
 shared/
   catalog.ts           De 17 spilloppføringene og deres regler
   content.ts           Norske spørsmål, påstander og roulettefelt
-  engine.ts            Rene regler for kort, avstemming og tidtaking
+  cards.ts             Kort, spillernavn og stokking; det Bussruta trenger
+  engine.ts            Rene regler for avstemming, kongespill og tidtaking
+  live-catalog.ts      Live-spillenes navn og antall spillere
+  room-codes.ts        Formatet på romkoder
   party-content.ts     Oppgaver, quiz, emojis og kategorier til de åtte nye lekene
   party-engine.ts      Svarmatching, tidsfrister, flaskevinkel og turnering
   higher-lower.ts      Turtilstand, rekkemodus og sikring av poeng

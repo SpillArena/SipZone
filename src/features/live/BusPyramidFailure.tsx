@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LiveBusView } from "../../../shared/live-bus";
-import { cardLabel } from "../../../shared/engine";
+import { cardLabel } from "../../../shared/cards";
 import { PlayingCard } from "../../games/GameControls";
 import { PyramidCards } from "../../games/BusRoute";
 import { PYRAMID_RESET_DELAY_MS } from "../../games/bus-copy";

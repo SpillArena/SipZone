@@ -3,8 +3,8 @@ import { ArrowUpRight, Hash, Link, Smartphone, Users } from "lucide-react";
 import { useAccount } from "../../account/useAccount";
 import { onSessionChange } from "../../account/session";
 import { useI18n } from "../../i18n";
-import { ROOM_CODE } from "../../../shared/rooms";
-import { availableLiveGames, type LiveGame } from "../../../shared/live-games";
+import { ROOM_CODE } from "../../../shared/room-codes";
+import { availableLiveGames, type LiveGame } from "../../../shared/live-catalog";
 import { LiveError, partyFromUrl, partyRoom, randomCode, roomRequest } from "./api";
 import type { Access } from "./api";
 import { ConnectedRoom } from "./ConnectedRoom";
@@ -67,7 +67,12 @@ export function LiveSetup({
           if (!result.token) throw new Error("Mangler romtilgang. Prøv igjen.");
           if (operation.current !== current) return;
           history.replaceState(null, "", `#/live/${normalized}`);
-          setAccess({ code: normalized, token: result.token, account });
+          setAccess({
+            code: normalized,
+            token: result.token,
+            account,
+            room: result,
+          });
           return;
         }
         for (let attempt = 0; attempt < (create ? 10 : 1); attempt++) {
@@ -80,7 +85,12 @@ export function LiveSetup({
               throw new Error("Mangler romtilgang. Prøv igjen.");
             if (operation.current !== current) return;
             history.replaceState(null, "", `#/live/${roomCode}`);
-            setAccess({ code: roomCode, token: result.token, account });
+            setAccess({
+              code: roomCode,
+              token: result.token,
+              account,
+              room: result,
+            });
             return;
           } catch (caught) {
             if (

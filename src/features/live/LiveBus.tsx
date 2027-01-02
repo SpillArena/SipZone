@@ -5,7 +5,7 @@ import { BusAwardPopup } from "./BusAwardPopup";
 import { BusPyramidFailure } from "./BusPyramidFailure";
 import { BusEndScene } from "./BusEndScene";
 import { Avatar, PlayerChip } from "./PlayerChip";
-import { cardLabel, type Card } from "../../../shared/engine";
+import { cardLabel, type Card } from "../../../shared/cards";
 import { H_CARD_COUNT, hEffect, pyramidPenalty } from "../../../shared/bus";
 import type { LiveBusView } from "../../../shared/live-bus";
 import type { RoomView } from "../../../shared/rooms";

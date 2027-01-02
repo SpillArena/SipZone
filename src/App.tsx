@@ -1,20 +1,27 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AccountBadge, ConsentDialog, onSessionChange } from "./account";
 import { useI18n } from "./i18n";
 import { progress, pullProgress, recordGame } from "./lib/storage";
 import { availableGames } from "../shared/catalog";
-import { isLiveGame } from "../shared/live-games";
+import { isLiveGame } from "../shared/live-catalog";
 import type { Player } from "../shared/engine";
 import { SiteFooter, SiteHeader, LobbyLink } from "./ui/SiteShell";
 import { SettingsMenu } from "./ui/SettingsMenu";
 import { Dialog } from "./ui/Dialog";
 import logo from "./ui/sipzone-logo.svg";
 import { Home } from "./features/Home";
-import { Setup } from "./features/Setup";
 import type { GameSettings } from "./features/Setup";
-import { LocalGame } from "./features/LocalGame";
 import { Live } from "./features/live/Live";
 import { partyFromUrl } from "./features/live/api";
+// Games on one phone are not open yet, so their code and questions stay out of the first download.
+const Setup = lazy(() =>
+  import("./features/Setup").then((module) => ({ default: module.Setup })),
+);
+const LocalGame = lazy(() =>
+  import("./features/LocalGame").then((module) => ({
+    default: module.LocalGame,
+  })),
+);
 const routeFromHash = () => location.hash.replace(/^#\/?/, "").split("/");
 // Opened by the lobby's party mode (?party=ABCD): go straight to the room screen, which opens or joins the room.
 const firstRoute = () =>
@@ -116,6 +123,7 @@ export default function App() {
         <SettingsMenu />
       </SiteHeader>
       <main id="main" tabIndex={-1}>
+        <Suspense fallback={null}>
         {isHome ? (
           <Home />
         ) : !game ? (
@@ -178,6 +186,7 @@ export default function App() {
             }}
           />
         )}
+        </Suspense>
       </main>
       <SiteFooter game="SipZone" language={language} />
       <ConsentDialog

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cardLabel, type Card } from "../../../shared/engine";
+import { cardLabel, type Card } from "../../../shared/cards";
 import { PlayingCard } from "../../games/GameControls";
 
 export function BusHandDock({
@@ -28,7 +28,9 @@ export function BusHandDock({
       ?.querySelectorAll<HTMLButtonElement>("[data-card]")
       .forEach((card) => {
         const id = card.dataset.card!;
-        const left = card.getBoundingClientRect().left;
+        // The resting place. The position on screen would include a slide that is still running,
+        // and the next update would then start from the wrong side.
+        const left = card.offsetLeft;
         next.set(id, left);
         const before = positions.current.get(id);
         if (!reduced && before !== undefined && Math.abs(before - left) > 1)

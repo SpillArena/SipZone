@@ -97,6 +97,10 @@
 .bus-board {
   view-transition-name: bus-scene;
 }
+/* Only the scene is pictured; the rest of the page stays live, which is cheaper on phones. */
+:root {
+  view-transition-name: none;
+}
 ::view-transition {
   pointer-events: none;
 }

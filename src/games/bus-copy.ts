@@ -1,4 +1,4 @@
-import type { Card } from "../../shared/engine";
+import type { Card } from "../../shared/cards";
 import type { BusGuess, BusState } from "../../shared/bus";
 
 /* Words and small helpers shared by the pass-and-play Bussruta and the Live one. */

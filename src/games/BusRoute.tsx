@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { cardLabel, type Card, type Player } from "../../shared/engine";
+import { cardLabel, type Card, type Player } from "../../shared/cards";
 import {
   H_CARD_COUNT,
   createBusGame,

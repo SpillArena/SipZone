@@ -5,7 +5,7 @@ import {
   type Card,
   type Player,
   type Suit,
-} from "./engine.ts";
+} from "./cards.ts";
 export const BUS_MAX_PLAYERS = 8;
 export const H_CARD_COUNT = 12;
 export const PYRAMID_CARD_COUNT = 15;
